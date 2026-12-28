@@ -261,6 +261,7 @@ def submit():
     ip = client_ip()
     iph = ip_hash(ip)
     with LOCK:
+      try:
         index = read_index()
         items = index.get("items", [])
         day_ago = datetime.now(timezone.utc) - timedelta(hours=24)
@@ -298,6 +299,9 @@ def submit():
         })
         index["items"] = items[-500:]
         write_index(index)
+      except Exception as e:
+        app.logger.exception("submit failed: %s", e)
+        return jsonify(ok=False, error="store"), 503
     return jsonify(ok=True, id=item_id), 200
 
 
@@ -353,6 +357,20 @@ a.link { color:#ffc24b; font-size:11px; word-break:break-all; }
 def review(token):
     if not review_ok(token):
         abort(404)
+    try:
+        return render_review(token)
+    except Exception as e:  # storage unreachable, bad token, network
+        app.logger.exception("review failed: %s", e)
+        body = ("""<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><title>خطأ</title><style>%s</style></head>
+<body><div class="wrap"><h1>مش قادر أوصل للصور دلوقتي</h1>
+<p class="sub">حصلت مشكلة في الاتصال بالتخزين. جرّبي تحديث الصفحة بعد شوية، ولو فضلت كده قوليلي.</p>
+</div></body></html>""" % PAGE_CSS)
+        return noindex(Response(body, mimetype="text/html", status=503))
+
+
+def render_review(token):
     index = read_index()
     items = index.get("items", [])
     pending = [i for i in items if i.get("status") == "pending"]
