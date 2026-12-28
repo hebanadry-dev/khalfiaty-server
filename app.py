@@ -388,7 +388,8 @@ def render_review(token):
 <title>مراجعة صور خلفياتي</title><style>%s</style></head><body><div class="wrap">
 <h1>صور مستنية موافقتك</h1>
 <p class="sub">%d صورة مستنية. مفيش حاجة بتظهر للناس غير لما تدوسي «موافق».</p>
-""" % (PAGE_CSS, len(pending))]
+<p class="sub"><a class="link" href="/review/%s/codes">أكواد الخلفيات المدفوعة</a></p>
+""" % (PAGE_CSS, len(pending), html.escape(token))]
 
     if pending:
         parts.append('<div class="grid">')
@@ -524,6 +525,181 @@ def remove_published(token, item_id):
                 it["decided"] = now_iso()
         write_index(index)
     return redirect("/review/%s" % token, code=303)
+
+
+
+# ---------------------------------------------------------------- paid image codes
+
+import wrap as codes
+
+
+def read_paid_map():
+    raw, _ = STORE.get(INBOX_REPO, "paid_map.json")
+    if not raw:
+        return {}
+    try:
+        data = json.loads(raw.decode("utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def read_codes():
+    raw, _ = STORE.get(INBOX_REPO, "codes.json")
+    if not raw:
+        return {}
+    try:
+        data = json.loads(raw.decode("utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def write_codes(data):
+    STORE.put(INBOX_REPO, "codes.json", json.dumps(data, indent=1, sort_keys=True).encode("utf-8"),
+              "codes: update")
+
+
+def read_catalog():
+    raw, _ = STORE.get(PUBLIC_REPO, "catalog.json")
+    if not raw:
+        return {"version": 0, "categories": []}
+    try:
+        data = json.loads(raw.decode("utf-8"))
+        return data if isinstance(data, dict) else {"version": 0, "categories": []}
+    except Exception:
+        return {"version": 0, "categories": []}
+
+
+def catalog_entry(cat, image_id):
+    for c in cat.get("categories", []):
+        for im in c.get("images", []):
+            if im.get("id") == image_id:
+                return im
+    return None
+
+
+def write_catalog(cat, message):
+    cat["version"] = int(time.time())
+    STORE.put(PUBLIC_REPO, "catalog.json", json.dumps(cat, indent=1).encode("utf-8"), message)
+
+
+def render_codes(token, fresh=None):
+    paid_map = read_paid_map()
+    store = read_codes()
+    base = "https://%s.github.io/%s/" % (GH_OWNER, PUBLIC_REPO)
+    parts = ["""<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<title>أكواد الخلفيات المدفوعة</title><style>%s</style>
+<style>
+.row { background:#1b1b22; border-radius:14px; padding:12px; margin-bottom:12px;
+  display:flex; gap:12px; align-items:center; }
+.row img { width:64px; height:114px; object-fit:cover; border-radius:8px; background:#000; }
+.row .body { flex:1; min-width:0; }
+.code { font-family:ui-monospace,monospace; font-size:15px; letter-spacing:1px;
+  background:#0e0e12; border:1px solid #33333d; border-radius:8px; padding:6px 10px;
+  display:inline-block; margin:4px 0; user-select:all; direction:ltr; }
+.fresh { border:2px solid #7ed9a6; }
+.small { font-size:11px; color:#9a9aa6; }
+button.mini { border:0; border-radius:8px; padding:6px 10px; font-size:12px; font-weight:700;
+  font-family:inherit; background:#2a2a34; color:#f2f2f5; }
+</style></head><body><div class="wrap">
+<h1>أكواد الخلفيات المدفوعة</h1>
+<p class="sub">كل خلفية بـ ١٠ جنيه وكودها بيفتحها هي بس. الكود بيتحسب هنا وبيتكتب في الكتالوج،
+والتطبيق بيفتحه على الموبايل من غير نت.</p>
+<p class="sub"><a class="link" href="/review/%s">رجوع لصفحة المراجعة</a></p>
+""" % (PAGE_CSS, html.escape(token))]
+
+    if fresh:
+        parts.append("""<div class="row fresh"><div class="body">
+<b>كود جديد لـ %s</b><br><span class="code">%s</span><br>
+<span class="small">ابعتي الكود ده للمشتري. بيفتح الخلفية دي بس، على أي موبايل.</span>
+</div></div>""" % (html.escape(fresh["id"]), html.escape(fresh["code"])))
+
+    for image_id in sorted(paid_map):
+        rec = paid_map[image_id]
+        thumb = base + html.escape(rec.get("thumb", ""))
+        mine = store.get(image_id, [])
+        parts.append('<div class="row"><img src="%s" alt=""><div class="body">' % thumb)
+        parts.append('<b>%s</b><br><span class="small">%d كود</span><br>' % (html.escape(image_id), len(mine)))
+        for idx, entry in enumerate(mine):
+            parts.append('<span class="code">%s</span> <span class="small">%s</span>'
+                         % (html.escape(entry.get("pretty") or entry.get("code", "")),
+                            html.escape(entry.get("at", "")[:10])))
+            parts.append(""" <form method="post" action="/review/%s/codes/%s/revoke/%d" style="display:inline">
+<button class="mini">امسحيه</button></form><br>""" % (html.escape(token), html.escape(image_id), idx))
+        parts.append("""<form method="post" action="/review/%s/codes/%s/new" style="margin-top:6px">
+<button class="mini">اعملي كود جديد</button></form>""" % (html.escape(token), html.escape(image_id)))
+        parts.append("</div></div>")
+
+    if not paid_map:
+        parts.append('<div class="empty">مفيش خلفيات مدفوعة مسجلة.</div>')
+
+    parts.append("</div></body></html>")
+    return noindex(Response("".join(parts), mimetype="text/html"))
+
+
+@app.route("/review/<token>/codes", methods=["GET"])
+def codes_page(token):
+    if not review_ok(token):
+        abort(404)
+    try:
+        return render_codes(token)
+    except Exception as e:
+        app.logger.exception("codes failed: %s", e)
+        return noindex(Response("خطأ في التخزين", mimetype="text/plain", status=503))
+
+
+@app.route("/review/<token>/codes/<image_id>/new", methods=["POST"])
+def codes_new(token, image_id):
+    if not review_ok(token):
+        abort(404)
+    if not image_id.replace("-", "").isalnum():
+        abort(404)
+    with LOCK:
+        paid_map = read_paid_map()
+        rec = paid_map.get(image_id)
+        if not rec:
+            abort(404)
+        cat = read_catalog()
+        entry = catalog_entry(cat, image_id)
+        if entry is None:
+            abort(404)
+        code = codes.pretty(codes.new_code())
+        record = codes.wrap(code, rec["path"], image_id)
+        wraps = entry.get("wraps") or []
+        wraps.append(record)
+        entry["wraps"] = wraps
+        write_catalog(cat, "catalog: code for %s" % image_id)
+        store = read_codes()
+        store.setdefault(image_id, []).append({
+            "code": codes.normalise(code), "pretty": code, "at": now_iso(),
+        })
+        write_codes(store)
+    return render_codes(token, fresh={"id": image_id, "code": code})
+
+
+@app.route("/review/<token>/codes/<image_id>/revoke/<int:index>", methods=["POST"])
+def codes_revoke(token, image_id, index):
+    if not review_ok(token):
+        abort(404)
+    with LOCK:
+        store = read_codes()
+        mine = store.get(image_id, [])
+        if 0 <= index < len(mine):
+            mine.pop(index)
+            store[image_id] = mine
+            write_codes(store)
+            cat = read_catalog()
+            entry = catalog_entry(cat, image_id)
+            if entry is not None:
+                wraps = entry.get("wraps") or []
+                if 0 <= index < len(wraps):
+                    wraps.pop(index)
+                entry["wraps"] = wraps
+                write_catalog(cat, "catalog: revoke a code for %s" % image_id)
+    return redirect("/review/%s/codes" % token, code=303)
 
 
 @app.route("/robots.txt")
