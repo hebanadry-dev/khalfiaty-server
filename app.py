@@ -415,7 +415,7 @@ def render_review(token):
         parts.append('<div class="grid">')
         for e in published:
             iid = html.escape(e.get("id", ""))
-            src = base_public + html.escape(e.get("file", ""))
+            src = base_public + "community/" + html.escape(e.get("file", ""))
             parts.append("""<div class="card">
 <img src="%s" alt="">
 <div class="meta"><b>%s</b><br>%s<br><span class="pill">منشورة</span></div>
@@ -463,7 +463,7 @@ def approve(token, item_id):
             abort(404)
         manifest = read_public()
         entries = [e for e in manifest.get("items", []) if e.get("id") != item_id]
-        entries.append({"id": item_id, "file": "community/%s.jpg" % item_id,
+        entries.append({"id": item_id, "file": "%s.jpg" % item_id,
                         "added": now_iso()})
         STORE.put(PUBLIC_REPO, "community/%s.jpg" % item_id, raw,
                   "community: publish %s" % item_id)
