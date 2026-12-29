@@ -91,6 +91,22 @@ class GitHub:
             return None, None
         return base64.b64decode(r["content"]), r.get("sha")
 
+    def get_raw(self, repo, path):
+        """The file itself, whatever its size: bought videos are bigger than the 1 MB inline limit."""
+        url = "%s/repos/%s/%s/contents/%s" % (self.API, self.owner, repo, path)
+        req = urllib.request.Request(url, method="GET")
+        req.add_header("Authorization", "Bearer " + self.token)
+        req.add_header("Accept", "application/vnd.github.raw")
+        req.add_header("X-GitHub-Api-Version", "2022-11-28")
+        req.add_header("User-Agent", "khalfiaty-submit")
+        try:
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                return resp.read()
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                return None
+            raise
+
     def put(self, repo, path, content, message):
         _, sha = self.get(repo, path)
         payload = {
@@ -126,6 +142,10 @@ class Local:
             return None, None
         with open(p, "rb") as f:
             return f.read(), "local"
+
+    def get_raw(self, repo, path):
+        raw, _ = self.get(repo, path)
+        return raw
 
     def put(self, repo, path, content, message):
         p = self._p(repo, path)
@@ -719,7 +739,7 @@ def paid_file(name):
     """
     if not PAID_NAME.match(name or ""):
         abort(404)
-    raw, _ = STORE.get(INBOX_REPO, "paid/%s" % name)
+    raw = STORE.get_raw(INBOX_REPO, "paid/%s" % name)
     if not raw:
         abort(404)
     resp = Response(raw, mimetype="video/mp4" if name.endswith(".mp4") else "image/webp")
