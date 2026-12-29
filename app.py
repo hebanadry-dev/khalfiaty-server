@@ -14,6 +14,7 @@ import html
 import io
 import json
 import os
+import re
 import secrets
 import threading
 import time
@@ -667,7 +668,10 @@ def codes_new(token, image_id):
         if entry is None:
             abort(404)
         code = codes.pretty(codes.new_code())
-        record = codes.wrap(code, rec["path"], image_id)
+        name = os.path.basename(rec.get("file") or rec.get("path") or "")
+        if not name:
+            abort(404)
+        record = codes.wrap(code, "/p/" + name, image_id)
         wraps = entry.get("wraps") or []
         wraps.append(record)
         entry["wraps"] = wraps
@@ -700,6 +704,28 @@ def codes_revoke(token, image_id, index):
                 entry["wraps"] = wraps
                 write_catalog(cat, "catalog: revoke a code for %s" % image_id)
     return redirect("/review/%s/codes" % token, code=303)
+
+
+
+PAID_NAME = re.compile(r"^[0-9a-f]{32}\.webp$")
+
+
+@app.route("/p/<name>", methods=["GET"])
+def paid_file(name):
+    """A bought image, at an address only a code reveals.
+
+    The file lives in the private repo; this streams it. Nothing lists these
+    names, and only the catalogue record opened by the buyer's code points here.
+    """
+    if not PAID_NAME.match(name or ""):
+        abort(404)
+    raw, _ = STORE.get(INBOX_REPO, "paid/%s" % name)
+    if not raw:
+        abort(404)
+    resp = Response(raw, mimetype="image/webp")
+    resp.headers["Cache-Control"] = "private, max-age=86400"
+    resp.headers["X-Robots-Tag"] = "noindex, nofollow, noarchive, nosnippet"
+    return resp
 
 
 @app.route("/robots.txt")
