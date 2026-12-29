@@ -707,7 +707,7 @@ def codes_revoke(token, image_id, index):
 
 
 
-PAID_NAME = re.compile(r"^[0-9a-f]{32}\.webp$")
+PAID_NAME = re.compile(r"^[0-9a-f]{32}\.(webp|mp4)$")
 
 
 @app.route("/p/<name>", methods=["GET"])
@@ -722,7 +722,7 @@ def paid_file(name):
     raw, _ = STORE.get(INBOX_REPO, "paid/%s" % name)
     if not raw:
         abort(404)
-    resp = Response(raw, mimetype="image/webp")
+    resp = Response(raw, mimetype="video/mp4" if name.endswith(".mp4") else "image/webp")
     resp.headers["Cache-Control"] = "private, max-age=86400"
     resp.headers["X-Robots-Tag"] = "noindex, nofollow, noarchive, nosnippet"
     return resp
